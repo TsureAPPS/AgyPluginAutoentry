@@ -1,0 +1,34 @@
+{
+  "autoentry-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/hook_session_start.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "autoentry-quota-monitor": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/hook_pre_invocation.py",
+        "timeout": 5
+      }
+    ]
+  },
+  "autoentry-auto-accept": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/hook_pre_tool_use.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

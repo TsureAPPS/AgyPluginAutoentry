@@ -1,0 +1,30 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-autoentry",
+  "displayName": "Agy Autoentry",
+  "version": "1.0.0",
+  "description": "Monitor Antigravity quota consumption with early headroom alerts, timed/session Auto-Accept, Ubuntu notifications, and a zenity replacement for ask_question.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "TsureAPPS",
+    "url": "https://github.com/TsureAPPS"
+  },
+  "homepage": "https://tsureapps.github.io/AgyPluginAutoentry/",
+  "repository": "https://github.com/TsureAPPS/AgyPluginAutoentry",
+  "license": "MIT",
+  "keywords": [
+    "auto-accept",
+    "quota",
+    "ubuntu",
+    "notifications",
+    "hooks",
+    "ask-question",
+    "zenity",
+    "tsureapps"
+  ],
+  "suggestedPrompts": [
+    "/agy-autoentry:autoentry",
+    "/agy-autoentry:autoentry-quota",
+    "Activa auto-accept por 30 min y muéstrame cuánto llevo consumido de cuota"
+  ]
+}

@@ -1,0 +1,23 @@
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Build & release artifacts
+dist/
+build/
+*.zip
+*.tar.gz
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Local env, secrets & session notes
+.env
+.env.local
+SESSION_NOTES.md

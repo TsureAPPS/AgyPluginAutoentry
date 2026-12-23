@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgyPluginAutoentry — Cuota, Auto-Accept y Ask nativo para agy</title>
+  <meta name="description" content="Plugin nativo para Antigravity CLI (agy) en Ubuntu: monitor de cuota con avisos tempranos, Auto-Accept configurable por tiempo o sesión, alertas notify-send y reemplazo zenity para ask_question." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('tsureapps_theme_v1');
+        if (saved === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="layout-editorial">
+  <nav
+    id="ta-org-nav"
+    data-tsureapps-repo="AgyPluginAutoentry"
+    aria-label="Navegación de organización TsureAPPS"
+    style="min-height:38px;border-bottom:1px solid rgba(128,128,128,0.18);display:flex;align-items:center;padding:0 24px;font-size:12.5px;"
+  >
+    <a href="https://tsureapps.github.io/.github/" style="color:inherit;text-decoration:none;font-weight:600;">
+      ← TsureAPPS · Catálogo
+    </a>
+  </nav>
+
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <div class="topbar__left">
+        <a href="#top" class="brand">
+          <img src="./favicon.svg" alt="" class="brand__icon" width="24" height="24" />
+          <span class="brand__name--mono">AgyPluginAutoentry</span>
+        </a>
+        <span class="topbar__divider" aria-hidden="true"></span>
+        <nav class="nav-links" aria-label="Navegación principal">
+          <a href="#instalacion">Instalación</a>
+          <a href="#caracteristicas">Características</a>
+          <a href="#referencia">Referencia</a>
+          <a href="#desarrollo">Desarrollo</a>
+        </nav>
+      </div>
+
+      <div class="topbar__actions">
+        <a
+          class="nav-ext"
+          href="https://github.com/TsureAPPS/AgyPluginAutoentry/releases/latest"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span class="status-dot"></span>
+          <span data-github-repo="TsureAPPS/AgyPluginAutoentry">Última release</span>
+        </a>
+        <button
+          type="button"
+          id="theme-toggle"
+          class="btn btn--quiet btn--sm"
+          aria-label="Cambiar tema de color"
+        >
+          <span id="theme-toggle-label">Tema oscuro</span>
+        </button>
+        <a
+          class="btn btn--subtle btn--sm"
+          href="https://github.com/TsureAPPS/AgyPluginAutoentry"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero-band">
+      <div class="container hero--split">
+        <div>
+          <p class="hero__eyebrow">TsureAPPS · Plugin para Antigravity CLI (agy)</p>
+          <h1 class="hero__title">Control de cuota, Auto-Accept por tiempo y Ask nativo en Ubuntu.</h1>
+          <p class="hero__subtitle">
+            Visualiza cuánto llevas consumido de tu límite con avisos tempranos con holgura,
+            auto-aprueba comandos sin interrumpir tu flujo y reemplaza <code>ask_question</code>
+            por un diálogo nativo de Ubuntu con <code>zenity</code>.
+          </p>
+          <div class="hero__cta">
+            <a href="#instalacion" class="btn btn--primary btn--lg">Instalar plugin</a>
+            <a
+              href="https://github.com/TsureAPPS/AgyPluginAutoentry"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn--secondary btn--lg"
+            >
+              Ver repositorio
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-meta">
+          <div class="hero-meta__item">
+            <span class="hero-meta__label">Plataforma</span>
+            <span class="hero-meta__value">Ubuntu · Linux</span>
+          </div>
+          <div class="hero-meta__item">
+            <span class="hero-meta__label">Componentes</span>
+            <span class="hero-meta__value">2 Skills · 3 Hooks · 1 MCP</span>
+          </div>
+          <div class="hero-meta__item">
+            <span class="hero-meta__label">Dependencias</span>
+            <span class="hero-meta__value">Python 3 stdlib (cero pip)</span>
+          </div>
+          <div class="hero-meta__item">
+            <span class="hero-meta__label">Licencia</span>
+            <span class="hero-meta__value">MIT · Código abierto</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="instalacion" class="section section--surface">
+      <div class="container">
+        <div class="section__head">
+          <h2>Instalación</h2>
+          <p>Instala el plugin en <code>agy</code> a nivel de usuario sin permisos de administrador.</p>
+        </div>
+
+        <div class="surface-card" data-pivot-group>
+          <div class="pivot-tabs" role="tablist" aria-label="Métodos de instalación">
+            <button class="pivot-tab active" role="tab" aria-selected="true" data-tab="linux">
+              Instalador Ubuntu (completo)
+            </button>
+            <button class="pivot-tab" role="tab" aria-selected="false" data-tab="agy">
+              Directo con agy CLI
+            </button>
+            <button class="pivot-tab" role="tab" aria-selected="false" data-tab="uninstall">
+              Desinstalar
+            </button>
+          </div>
+
+          <div class="tab-panel active" data-panel="linux" role="tabpanel">
+            <div class="install-step">
+              <div class="step-label">
+                <span>Instala el plugin en <code>agy</code> + el comando <code>agy-autoentry</code> (terminal y GUI)</span>
+              </div>
+              <div class="code-box">
+                <pre><code id="cmd-linux">curl -fsSL https://tsureapps.github.io/AgyPluginAutoentry/install.sh | bash</code></pre>
+                <button type="button" class="copy-btn" data-copy="cmd-linux">Copiar</button>
+              </div>
+            </div>
+
+            <div class="message-bar" style="margin-top: 1rem;">
+              <span class="message-bar__icon" aria-hidden="true">i</span>
+              <div>
+                <strong>Sin <code>sudo</code>:</strong> instala el plugin en <code>~/.gemini/config/plugins/agy-autoentry</code>
+                y enlaza <code>~/.local/bin/agy-autoentry</code> para controlar modos y cuota desde cualquier terminal.
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="agy" role="tabpanel">
+            <div class="install-step">
+              <div class="step-label"><span>Instalar directamente desde GitHub usando <code>agy plugin</code></span></div>
+              <div class="code-box">
+                <pre><code id="cmd-agy">agy plugin install https://github.com/TsureAPPS/AgyPluginAutoentry</code></pre>
+                <button type="button" class="copy-btn" data-copy="cmd-agy">Copiar</button>
+              </div>
+            </div>
+
+            <div class="install-step">
+              <div class="step-label"><span>Verificar instalación</span></div>
+              <div class="code-box">
+                <pre><code id="cmd-agy-list">agy plugin list</code></pre>
+                <button type="button" class="copy-btn" data-copy="cmd-agy-list">Copiar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="uninstall" role="tabpanel">
+            <div class="install-step">
+              <div class="step-label"><span>Desinstalar plugin y enlace CLI</span></div>
+              <div class="code-box">
+                <pre><code id="cmd-un">curl -fsSL https://tsureapps.github.io/AgyPluginAutoentry/install.sh | bash -s -- --uninstall</code></pre>
+                <button type="button" class="copy-btn" data-copy="cmd-un">Copiar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="caracteristicas" class="section">
+      <div class="container">
+        <div class="section__head">
+          <h2>Características</h2>
+          <p>Diseñado para trabajar sin interrupciones innecesarias y mantener visibilidad constante de tu cuota.</p>
+        </div>
+
+        <div class="modes-grid">
+          <article class="mode-card">
+            <span class="badge badge--info">Cuota en vivo</span>
+            <h3>Monitoreo y avisos con holgura</h3>
+            <p>
+              Consulta <code>agy usage --json</code> en segundo plano sin frenar tus turnos,
+              muestra el porcentaje consumido y restante (5h y semanal) y avisa al 70%, 85% y 92% antes de agotarse.
+            </p>
+          </article>
+          <article class="mode-card">
+            <span class="badge badge--success">Auto-Accept</span>
+            <h3>Modos none, always, 10m, 30m y 1h</h3>
+            <p>
+              Auto-aprueba comandos y herramientas vía <code>PreToolUse</code> enviando alertas
+              no intrusivas de Ubuntu (<code>notify-send</code>). En <code>always</code>, al cerrar la terminal vuelve a <code>none</code>.
+            </p>
+          </article>
+          <article class="mode-card">
+            <span class="badge badge--warn">Ubuntu nativo</span>
+            <h3>Reemplazo <code>autoentry_ask</code></h3>
+            <p>
+              Sustituye el widget <code>ask_question</code> en terminal por un diálogo limpio de
+              <code>zenity</code> (selección única, múltiple, texto libre y «Otra respuesta»), con fallback a texto plano.
+            </p>
+          </article>
+        </div>
+
+        <div class="subsection-bar">
+          <h3 class="subsection-title">Detalles de funcionamiento</h3>
+          <button class="btn btn--subtle btn--xs" id="toggle-all-docs" data-target="doc-accordion" type="button">
+            Expandir todo
+          </button>
+        </div>
+
+        <div class="doc-accordion" id="doc-accordion">
+          <details class="doc-card" open>
+            <summary class="doc-summary">
+              <div class="doc-summary__main">
+                <span class="doc-cmd">always (solo sesión)</span>
+                <h4>Vínculo seguro al proceso de terminal y conversación</h4>
+                <p>No deja Auto-Accept encendido entre reinicios ni entre terminales nuevas.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>
+                Al activar <code>always</code>, el plugin guarda el PID + tiempo de arranque del proceso
+                <code>agy</code> desde <code>/proc/&lt;pid&gt;/stat</code> junto al <code>conversationId</code>.
+                Si cierras la terminal o sales del agente y vuelves a abrir (incluso con <code>agy --continue</code>),
+                el estado se restablece automáticamente a <code>none</code>.
+              </p>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary__main">
+                <span class="doc-cmd">PreToolUse + notify-send</span>
+                <h4>Auto-aprobación sin robar foco y respetando reglas Deny</h4>
+                <p>Las notificaciones de escritorio se lanzan en segundo plano sin pausar al agente.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>
+                Cuando un modo temporal o <code>always</code> está activo, el hook devuelve
+                <code>{"decision": "auto_approve"}</code> y envía una notificación compacta con
+                <code>notify-send</code> usando etiqueta sincrónica para no inundar el escritorio.
+                Además incluye un detector automático de conflictos si otro <code>hooks.json</code>
+                global fuerza <code>"decision": "ask"</code>.
+              </p>
+            </div>
+          </details>
+
+          <details class="doc-card">
+            <summary class="doc-summary">
+              <div class="doc-summary__main">
+                <span class="doc-cmd">autoentry_ask</span>
+                <h4>Preguntas del agente sin bugs en terminal</h4>
+                <p>Combina regla activa en <code>rules/AGENTS.md</code> y bloqueo preventivo en <code>PreToolUse</code>.</p>
+              </div>
+              <span class="doc-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="doc-body">
+              <p>
+                La herramienta MCP <code>autoentry_ask</code> abre ventanas nativas de <code>zenity</code>
+                (<code>--radiolist</code>, <code>--checklist</code> y <code>--entry</code>) y está auto-aprobada
+                incluso en modo <code>none</code>. Si estás por SSH o prefieres chat puro, cambia a
+                <code>agy-autoentry config --ask-ui chat_text</code>.
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section id="referencia" class="section section--surface">
+      <div class="container">
+        <div class="section__head">
+          <h2>Referencia rápida</h2>
+          <p>Comandos slash dentro de <code>agy</code> y utilidades desde cualquier terminal Ubuntu.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="fluent-table">
+            <thead>
+              <tr>
+                <th>Acción</th>
+                <th>Comando</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Abrir menú interactivo dentro de <code>agy</code></td>
+                <td><code>/agy-autoentry:autoentry</code></td>
+              </tr>
+              <tr>
+                <td>Activar Auto-Accept rápido (<code>none</code>, <code>always</code>, <code>10m</code>, <code>30m</code>, <code>1h</code>)</td>
+                <td><code>/agy-autoentry:autoentry 30m</code></td>
+              </tr>
+              <tr>
+                <td>Ver consumo detallado de cuota y reinicios en vivo</td>
+                <td><code>/agy-autoentry:autoentry-quota</code></td>
+              </tr>
+              <tr>
+                <td>Menú interactivo en terminal externa</td>
+                <td><code>agy-autoentry</code></td>
+              </tr>
+              <tr>
+                <td>Menú gráfico nativo de Ubuntu (<code>zenity</code>)</td>
+                <td><code>agy-autoentry gui</code></td>
+              </tr>
+              <tr>
+                <td>Ajustar umbrales de aviso con holgura (%)</td>
+                <td><code>agy-autoentry config --warning 65 --high 80 --critical 90</code></td>
+              </tr>
+              <tr>
+                <td>Cambiar interfaz de <code>autoentry_ask</code></td>
+                <td><code>agy-autoentry config --ask-ui zenity</code> / <code>chat_text</code></td>
+              </tr>
+              <tr>
+                <td>Probar diálogo nativo <code>autoentry_ask</code></td>
+                <td><code>agy-autoentry test-ask</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="desarrollo" class="section">
+      <div class="container">
+        <div class="section__head">
+          <h2>Desarrollo y validación local</h2>
+          <p>Clona el repositorio, ejecuta las pruebas unitarias y valida el plugin con <code>agy</code>.</p>
+        </div>
+
+        <div class="code-box">
+          <pre><code id="cmd-build">git clone https://github.com/TsureAPPS/AgyPluginAutoentry.git
+cd AgyPluginAutoentry
+python3 -m unittest discover -s tests -v
+agy plugin validate --strict .
+agy plugin install .</code></pre>
+          <button type="button" class="copy-btn" data-copy="cmd-build">Copiar</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <p><strong>AgyPluginAutoentry</strong> · TsureAPPS · Licencia MIT</p>
+      <div class="footer__links">
+        <a href="https://tsureapps.github.io/.github/">Catálogo TsureAPPS</a>
+        <a href="#instalacion">Instalación</a>
+        <a href="https://github.com/TsureAPPS/AgyPluginAutoentry/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/TsureAPPS/AgyPluginAutoentry" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://tsureapps.github.io/.github/org-nav.js" defer></script>
+  <script src="./ui.js"></script>
+</body>
+</html>
