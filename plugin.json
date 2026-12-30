@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agy-autoentry",
   "displayName": "Agy Autoentry",
-  "version": "1.0.0",
-  "description": "Monitor Antigravity quota consumption with early headroom alerts, timed/session Auto-Accept, Ubuntu notifications, and a zenity replacement for ask_question.",
+  "version": "1.1.0",
+  "description": "Monitor Antigravity quota consumption with early headroom alerts, persistent or timed Auto-Accept, Ubuntu notifications, and console-integrated option selections without OS popup windows.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "TsureAPPS",
@@ -19,12 +19,12 @@
     "notifications",
     "hooks",
     "ask-question",
-    "zenity",
+    "terminal",
     "tsureapps"
   ],
   "suggestedPrompts": [
     "/agy-autoentry:autoentry",
     "/agy-autoentry:autoentry-quota",
-    "Activa auto-accept por 30 min y muéstrame cuánto llevo consumido de cuota"
+    "Activa auto-accept persistente y muéstrame cuánto llevo consumido de cuota"
   ]
 }

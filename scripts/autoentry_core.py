@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Core state, session binding, quota monitoring, and Ubuntu alerts for Agy Autoentry."""
+"""Core state, persistent/timed Auto-Accept, quota monitoring, and console ask formatting for Agy Autoentry."""
 
 from __future__ import annotations
 
 import contextlib
 import datetime
 import fcntl
-import html
 import json
 import os
 import shutil
@@ -16,6 +15,8 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any
+
+import terminal_ui
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 LOGO_PATH = PLUGIN_ROOT / "assets" / "logo.svg"
@@ -28,7 +29,7 @@ MODE_DURATIONS_SECONDS: dict[str, int] = {
 }
 MODE_LABELS: dict[str, str] = {
     "none": "none (desactivado)",
-    "always": "always (solo esta sesión)",
+    "always": "always (persistente)",
     "10m": "10 min",
     "30m": "30 min",
     "1h": "1 hora",
@@ -39,9 +40,13 @@ MODE_ALIASES: dict[str, str] = {
     "0": "none",
     "disable": "none",
     "disabled": "none",
+    "desactivar": "none",
     "desactivado": "none",
     "always": "always",
     "siempre": "always",
+    "persist": "always",
+    "persistente": "always",
+    "persistent": "always",
     "session": "always",
     "sesion": "always",
     "sesión": "always",
@@ -72,8 +77,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "poll_interval_seconds": 180,
     "notify_scope": "actions",  # "actions" | "all" | "none"
     "desktop_notifications": True,
-    "replace_ask_question": True,  # Intercept built-in ask_question and route to autoentry_ask
-    "ask_ui": "zenity",  # "zenity" (Ubuntu native dialog) | "chat_text" (numbered plain text in chat)
+    "replace_ask_question": True,  # Intercept built-in ask_question and route to console-integrated options
+    "ask_ui": "chat_text",  # Console-integrated options ("chat_text", no OS popup dialogs)
 }
 
 READ_ONLY_TOOLS = {
@@ -187,6 +192,10 @@ def _normalize_state(raw: dict[str, Any]) -> dict[str, Any]:
         if key == "config" and isinstance(val, dict):
             merged = dict(DEFAULT_CONFIG)
             merged.update(val)
+            # Migrate legacy OS popup ("zenity") or alias values to console-integrated mode.
+            ask_ui = str(merged.get("ask_ui") or "chat_text").strip().lower()
+            if ask_ui not in {"chat_text"}:
+                merged["ask_ui"] = "chat_text"
             base["config"] = merged
         elif key == "stats" and isinstance(val, dict):
             merged_stats = dict(base["stats"])
@@ -384,18 +393,23 @@ def evaluate_and_update_state(
     reset_on_new_conversation: bool = False,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Load state, validate timers & session bindings, persist resets, and return effective status."""
+    """Load state, validate timers, persist resets/migrations, and return effective status."""
+    _ = (conversation_id, agy_proc, bind_if_pending, reset_on_new_conversation)
     current_time = time.time() if now is None else now
-    if agy_proc is None:
-        agy_proc = find_agy_ancestor()
 
     with state_lock():
-        state = _normalize_state(_read_json(_state_file(), default_state()))
+        raw_loaded = _read_json(_state_file(), default_state())
+        state = _normalize_state(raw_loaded)
         dirty = False
         transition_event: str | None = None
         active = False
         effective_mode = state["mode"]
         remaining_seconds: float | None = None
+
+        # Persist automatic migration if a legacy config (e.g. ask_ui="zenity") was loaded.
+        raw_cfg = raw_loaded.get("config") if isinstance(raw_loaded, dict) else None
+        if isinstance(raw_cfg, dict) and raw_cfg.get("ask_ui") != state["config"].get("ask_ui"):
+            dirty = True
 
         mode = state["mode"]
         if mode in MODE_DURATIONS_SECONDS:
@@ -410,62 +424,25 @@ def evaluate_and_update_state(
                 active = True
                 remaining_seconds = max(0.0, float(expires_at) - current_time)
         elif mode == "always":
-            bound_pid = state.get("bound_pid")
-            bound_start = state.get("bound_starttime")
-            bound_conv = state.get("bound_conversation_id")
-
-            # 1. If previously bound to an agy process that has since terminated -> reset to none!
-            if bound_pid is not None and not is_process_alive(bound_pid, bound_start):
-                _reset_mode_fields(state)
+            # Persistent across terminals and future sessions until explicitly disabled (`none`).
+            if any(
+                state.get(k)
+                for k in (
+                    "bound_pid",
+                    "bound_starttime",
+                    "bound_conversation_id",
+                    "bind_pending_pid",
+                    "bind_pending_conversation",
+                )
+            ):
+                state["bound_pid"] = None
+                state["bound_starttime"] = None
+                state["bound_conversation_id"] = None
+                state["bind_pending_pid"] = False
+                state["bind_pending_conversation"] = False
                 dirty = True
-                transition_event = "session_process_ended"
-                effective_mode = "none"
-                active = False
-            else:
-                # 2. Check if this invocation belongs to a different live agy process.
-                same_proc = True
-                if bound_pid is not None and agy_proc is not None:
-                    same_proc = (
-                        int(agy_proc["pid"]) == int(bound_pid)
-                        and str(agy_proc["starttime"]) == str(bound_start)
-                    )
-                elif bound_pid is None and state.get("bind_pending_pid") and bind_if_pending and agy_proc is not None:
-                    state["bound_pid"] = agy_proc["pid"]
-                    state["bound_starttime"] = agy_proc["starttime"]
-                    state["bind_pending_pid"] = False
-                    dirty = True
-
-                # 3. Check conversation scope (session boundary).
-                same_conv = True
-                if bound_conv and conversation_id:
-                    same_conv = str(conversation_id) == str(bound_conv)
-                elif (
-                    not bound_conv
-                    and state.get("bind_pending_conversation")
-                    and bind_if_pending
-                    and conversation_id
-                ):
-                    state["bound_conversation_id"] = str(conversation_id)
-                    state["bind_pending_conversation"] = False
-                    dirty = True
-
-                if not same_proc:
-                    # Another agy terminal is still alive with always; keep this terminal at none.
-                    effective_mode = "none"
-                    active = False
-                    transition_event = "other_session_active"
-                elif not same_conv:
-                    if reset_on_new_conversation:
-                        _reset_mode_fields(state)
-                        dirty = True
-                        transition_event = "new_conversation_reset"
-                    else:
-                        transition_event = "different_conversation"
-                    effective_mode = "none"
-                    active = False
-                else:
-                    active = True
-                    effective_mode = "always"
+            active = True
+            effective_mode = "always"
 
         if dirty:
             _atomic_write_json(_state_file(), state)
@@ -508,8 +485,6 @@ def set_mode(
     """Set Auto-Accept mode (none, always, 10m, 30m, 1h)."""
     mode = normalize_mode(raw_mode)
     current_time = time.time() if now is None else now
-    if agy_proc is None:
-        agy_proc = find_agy_ancestor()
 
     with state_lock():
         state = _normalize_state(_read_json(_state_file(), default_state()))
@@ -519,18 +494,6 @@ def set_mode(
 
         if mode in MODE_DURATIONS_SECONDS:
             state["expires_at"] = current_time + MODE_DURATIONS_SECONDS[mode]
-        elif mode == "always":
-            if agy_proc is not None:
-                state["bound_pid"] = agy_proc["pid"]
-                state["bound_starttime"] = agy_proc["starttime"]
-                state["bind_pending_pid"] = False
-            else:
-                state["bind_pending_pid"] = True
-            if conversation_id:
-                state["bound_conversation_id"] = str(conversation_id)
-                state["bind_pending_conversation"] = False
-            else:
-                state["bind_pending_conversation"] = True
 
         _atomic_write_json(_state_file(), state)
 
@@ -544,7 +507,10 @@ def set_mode(
         if mode == "none":
             body = "Auto-Accept desactivado (modo none). Se pedirán confirmaciones normales."
         elif mode == "always":
-            body = "Auto-Accept activo solo para esta sesión. Al cerrar la terminal o el agente volverá a none."
+            body = (
+                "Auto-Accept activo de forma persistente (se mantendrá en futuras sesiones "
+                "hasta que lo desactives con none)."
+            )
         else:
             body = f"Auto-Accept activo durante {MODE_LABELS[mode]}. Volverá a none automáticamente al expirar."
         notify_ubuntu(
@@ -597,9 +563,9 @@ def update_config(updates: dict[str, Any]) -> dict[str, Any]:
 
         if "ask_ui" in updates and updates["ask_ui"] is not None:
             ui = str(updates["ask_ui"]).strip().lower()
-            if ui not in {"zenity", "chat_text"}:
-                raise ValueError("ask_ui debe ser 'zenity' o 'chat_text'.")
-            cfg["ask_ui"] = ui
+            if ui not in {"chat_text", "terminal", "console"}:
+                raise ValueError("ask_ui solo soporta modo integrado en consola ('chat_text', 'terminal' o 'console').")
+            cfg["ask_ui"] = "chat_text"
 
         _atomic_write_json(_state_file(), state)
         return dict(cfg)
@@ -956,185 +922,56 @@ def format_quota_table(quota: dict[str, Any], config: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Replacement Ask Dialog (Ubuntu zenity / plain-text fallback)
+# Console-Integrated Ask Dialog (in-chat console prompt & terminal selector)
 # ---------------------------------------------------------------------------
 
-OTHER_OPTION_LABEL = "Otra respuesta (escribir texto personalizado...)"
-ZENITY_SEPARATOR = "|||"
+OTHER_OPTION_LABEL = terminal_ui.OTHER_OPTION_LABEL
 
 
-def has_gui_display() -> bool:
-    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
-
-
-def _zenity_prompt_single_question(
-    zenity_bin: str,
-    question: str,
-    options: list[str],
+def run_console_ask_dialog(
+    questions: list[dict[str, Any]],
     *,
-    is_multi_select: bool,
-    allow_other: bool,
-    title: str,
-    step_label: str,
+    title: str = "Agy Autoentry — Selección en consola",
+    config: dict[str, Any] | None = None,
+    interactive_tty: bool = False,
 ) -> dict[str, Any]:
-    escaped_q = html.escape(question)
-    header = f"<b>{html.escape(step_label)}</b>\n{escaped_q}" if step_label else escaped_q
+    """Ask one or more questions directly in the console (never opens OS popup windows)."""
+    _ = config
+    if not isinstance(questions, list) or not questions:
+        raise ValueError("`questions` debe ser una lista no vacía de preguntas.")
 
-    # Free-text question when no options are provided
-    if not options:
-        cmd = [
-            zenity_bin,
-            "--entry",
-            f"--title={title}",
-            f"--text={header}",
-            "--width=560",
-            "--ok-label=Responder",
-            "--cancel-label=Cancelar",
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode != 0:
-            return {"question": question, "status": "cancelled", "selected": [], "custom_text": None}
-        val = proc.stdout.rstrip("\n")
-        return {"question": question, "status": "answered", "selected": [val] if val else [], "custom_text": val}
+    if interactive_tty:
+        return terminal_ui.ask_questions_terminal(questions, title=title)
 
-    list_flag = "--checklist" if is_multi_select else "--radiolist"
-    hint = (
-        "Marca una o más opciones:"
-        if is_multi_select
-        else "Selecciona una opción:"
-    )
-    cmd = [
-        zenity_bin,
-        "--list",
-        list_flag,
-        f"--title={title}",
-        f"--text={header}\n\n{hint}",
-        "--width=660",
-        "--height=430",
-        "--ok-label=Responder",
-        "--cancel-label=Cancelar",
-        f"--separator={ZENITY_SEPARATOR}",
-        "--column=Sel",
-        "--column=Opción",
-        "--print-column=2",
-    ]
-    for idx, opt in enumerate(options):
-        default_sel = "TRUE" if (not is_multi_select and idx == 0) else "FALSE"
-        cmd.extend([default_sel, str(opt)])
-
-    if allow_other:
-        cmd.extend(["FALSE", OTHER_OPTION_LABEL])
-
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        return {"question": question, "status": "cancelled", "selected": [], "custom_text": None}
-
-    raw_sel = proc.stdout.strip()
-    if not raw_sel:
-        return {"question": question, "status": "answered", "selected": [], "custom_text": None}
-
-    chosen = [item for item in raw_sel.split(ZENITY_SEPARATOR) if item]
-    custom_text: str | None = None
-    if OTHER_OPTION_LABEL in chosen:
-        chosen = [item for item in chosen if item != OTHER_OPTION_LABEL]
-        entry_cmd = [
-            zenity_bin,
-            "--entry",
-            f"--title={title}",
-            f"--text={escaped_q}\n\nEscribe tu respuesta personalizada:",
-            "--width=560",
-            "--ok-label=Enviar",
-            "--cancel-label=Cancelar",
-        ]
-        entry_proc = subprocess.run(entry_cmd, capture_output=True, text=True, check=False)
-        if entry_proc.returncode == 0:
-            custom_text = entry_proc.stdout.rstrip("\n")
-            if custom_text:
-                chosen.append(custom_text)
-        elif not chosen:
-            return {"question": question, "status": "cancelled", "selected": [], "custom_text": None}
-
+    formatted = terminal_ui.format_questions_markdown(questions, title=title)
     return {
-        "question": question,
-        "status": "answered",
-        "selected": chosen,
-        "custom_text": custom_text,
+        "status": "fallback_chat",
+        "ui": "chat_text",
+        "reason": "Modo integrado en consola activo (sin ventanas emergentes del sistema operativo).",
+        "instructions": (
+            "No uses `ask_question` ni ventanas emergentes del sistema operativo. "
+            "Presenta directamente en tu respuesta de consola el bloque `formatted_prompt` con las opciones "
+            "numeradas y espera la respuesta del usuario en esta misma terminal."
+        ),
+        "formatted_prompt": formatted,
+        "questions": questions,
     }
 
 
 def run_ubuntu_ask_dialog(
     questions: list[dict[str, Any]],
     *,
-    title: str = "Agy Autoentry — Pregunta del agente",
+    title: str = "Agy Autoentry — Selección en consola",
     config: dict[str, Any] | None = None,
+    interactive_tty: bool = False,
 ) -> dict[str, Any]:
-    """Ask one or more questions using Ubuntu zenity (or fallback to plain chat text)."""
-    if not isinstance(questions, list) or not questions:
-        raise ValueError("`questions` debe ser una lista no vacía de preguntas.")
-
-    cfg = config if config is not None else evaluate_and_update_state()["config"]
-    ask_ui = str(cfg.get("ask_ui", "zenity")).lower()
-    zenity_bin = shutil.which("zenity")
-
-    if ask_ui == "chat_text" or not zenity_bin or not has_gui_display():
-        reason = (
-            "ask_ui está configurado en modo chat_text."
-            if ask_ui == "chat_text"
-            else "No hay sesión gráfica Ubuntu o `zenity` no está disponible."
-        )
-        return {
-            "status": "fallback_chat",
-            "reason": reason,
-            "instructions": (
-                "No uses `ask_question`. Presenta las preguntas y opciones numeradas "
-                "directamente en texto plano en tu respuesta y espera la contestación del usuario."
-            ),
-            "questions": questions,
-        }
-
-    # Subtle alert in case the terminal is on another monitor/workspace
-    notify_ubuntu(
-        "Agy Autoentry — El agente necesita tu respuesta",
-        str(questions[0].get("question") or "Pregunta pendiente")[:110],
-        urgency="normal",
-        timeout_ms=4000,
-        sync_tag="agy-autoentry-ask",
-        config=cfg,
+    """Backward-compatible wrapper around console-integrated ask dialog (no OS popups)."""
+    return run_console_ask_dialog(
+        questions,
+        title=title,
+        config=config,
+        interactive_tty=interactive_tty,
     )
-
-    answers: list[dict[str, Any]] = []
-    total = len(questions)
-    for idx, q in enumerate(questions, start=1):
-        q_text = str(q.get("question") or "").strip()
-        if not q_text:
-            continue
-        raw_opts = q.get("options") or []
-        opts = [str(o) for o in raw_opts] if isinstance(raw_opts, list) else []
-        is_multi = bool(q.get("is_multi_select", False))
-        allow_other = bool(q.get("allow_other", True))
-        step_label = f"Pregunta {idx} de {total}" if total > 1 else ""
-
-        ans = _zenity_prompt_single_question(
-            zenity_bin,
-            q_text,
-            opts,
-            is_multi_select=is_multi,
-            allow_other=allow_other,
-            title=title,
-            step_label=step_label,
-        )
-        answers.append(ans)
-        if ans["status"] == "cancelled":
-            return {
-                "status": "cancelled",
-                "answers": answers,
-                "instructions": "El usuario canceló el diálogo. Pregunta en texto plano o confirma cómo desea continuar.",
-            }
-
-    return {
-        "status": "answered",
-        "answers": answers,
-    }
 
 
 def detect_hook_conflicts(global_hooks_path: Path | None = None) -> list[dict[str, str]]:

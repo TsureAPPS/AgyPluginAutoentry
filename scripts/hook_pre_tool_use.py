@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """PreToolUse hook:
 1) Intercepts built-in `ask_question` (when enabled) to prevent terminal TUI glitches
-   and redirects the agent to `autoentry_ask` (Ubuntu zenity / plain-text fallback).
-2) Auto-approves safe `autoentry` plugin UI tools (like `autoentry_ask`) so they work
+   and directs the agent to present clean numbered options directly in the same console.
+2) Auto-approves safe `autoentry` plugin tools (`autoentry_ask`) so they work
    smoothly even when Auto-Accept mode is `none`.
-3) Enforces timed/session Auto-Accept (`always`, `10m`, `30m`, `1h`) with non-blocking
-   Ubuntu desktop notifications.
+3) Enforces persistent (`always`) and timed (`10m`, `30m`, `1h`) Auto-Accept with
+   non-blocking Ubuntu desktop notifications.
 """
 
 from __future__ import annotations
@@ -43,35 +43,28 @@ def main() -> int:
 
     status = core.evaluate_and_update_state(
         conversation_id=conv_id,
-        bind_if_pending=True,
+        bind_if_pending=False,
         reset_on_new_conversation=False,
     )
     cfg = status["config"]
 
-    # 1. Replace buggy built-in `ask_question` before it touches the terminal TUI.
+    # 1. Replace buggy built-in `ask_question` with console-integrated numbered options (no OS popups).
     if tool_name == "ask_question" and cfg.get("replace_ask_question", True):
-        ask_ui = str(cfg.get("ask_ui", "zenity"))
-        if ask_ui == "chat_text":
-            reason = (
-                "Agy Autoentry: `ask_question` está deshabilitado por incompatibilidad de terminal. "
-                "Haz la pregunta directamente en texto plano con opciones numeradas en tu mensaje."
-            )
-        else:
-            reason = (
-                "Agy Autoentry: `ask_question` está deshabilitado por bug de terminal. "
-                "Usa la herramienta MCP `autoentry_ask` (del servidor `autoentry`) con el mismo formato "
-                "de `questions` para abrir el diálogo nativo de Ubuntu (o pregunta en texto plano numerado si falla)."
-            )
+        reason = (
+            "Agy Autoentry: `ask_question` está deshabilitado para evitar fallos del TUI. "
+            "Presenta la pregunta y las opciones numeradas directamente en la misma consola "
+            "en tu respuesta (sin ventanas emergentes del sistema operativo) y espera la elección del usuario."
+        )
         print(json.dumps({"decision": "deny", "reason": reason}, ensure_ascii=False))
         return 0
 
-    # 2. Always auto-approve our own `autoentry_ask` dialog so it opens immediately even in `none` mode.
+    # 2. Always auto-approve our own `autoentry_ask` helper even in `none` mode.
     if _is_autoentry_ask_call(tool_name, tool_args):
         print(
             json.dumps(
                 {
                     "decision": "auto_approve",
-                    "reason": "Agy Autoentry: abrir diálogo interactivo de pregunta (autoentry_ask).",
+                    "reason": "Agy Autoentry: formatear pregunta integrada en consola (autoentry_ask).",
                 },
                 ensure_ascii=False,
             )
@@ -90,7 +83,7 @@ def main() -> int:
     if status.get("remaining_human"):
         mode_badge = f"{status['effective_mode']} · {status['remaining_human']}"
     elif mode_badge == "always":
-        mode_badge = "always (sesión)"
+        mode_badge = "always (persistente)"
 
     if core.should_notify_tool(tool_name, str(cfg.get("notify_scope", "actions"))):
         core.notify_ubuntu(

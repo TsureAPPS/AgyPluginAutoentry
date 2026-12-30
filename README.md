@@ -1,6 +1,6 @@
 # AgyPluginAutoentry
 
-Plugin nativo para **Antigravity CLI (`agy`)** en **Ubuntu / Linux** que monitorea cuánto llevas consumido de tu cuota con avisos tempranos con holgura, automatiza aprobaciones con temporizador o por sesión (`none`, `always`, `10 min`, `30 min`, `1 hora`) con notificaciones no intrusivas (`notify-send`), y reemplaza el widget `ask_question` en terminal por un diálogo nativo con `zenity`.
+Plugin nativo para **Antigravity CLI (`agy`)** en **Ubuntu / Linux** que monitorea cuánto llevas consumido de tu cuota con avisos tempranos con holgura, automatiza aprobaciones con modo persistente o temporizado (`none`, `always`, `10 min`, `30 min`, `1 hora`) con notificaciones no intrusivas (`notify-send`), e integra todas las selecciones y diálogos de opciones directamente en la misma consola sin ventanas emergentes del sistema operativo.
 
 - **Sitio web y documentación:** https://tsureapps.github.io/AgyPluginAutoentry/
 - **Releases y descargas:** https://github.com/TsureAPPS/AgyPluginAutoentry/releases/latest
@@ -13,9 +13,9 @@ AgyPluginAutoentry/
 ├── plugin.json             # Manifiesto oficial del plugin de Antigravity (agy)
 ├── hooks.json              # Hooks SessionStart, PreInvocation y PreToolUse
 ├── mcp_config.json         # Servidor MCP local (stdio, Python 3 sin dependencias)
-├── rules/AGENTS.md         # Regla activa para usar autoentry_ask en lugar de ask_question
+├── rules/AGENTS.md         # Regla activa para preguntas y selecciones integradas en consola
 ├── skills/                 # Slash commands /autoentry y /autoentry-quota
-├── scripts/                # Motor central, hooks, worker de cuota, MCP server y CLI/GUI
+├── scripts/                # Motor central, selector de terminal, hooks, worker de cuota, MCP y CLI
 ├── docs/                   # Sitio web Fluent 2, instalador Ubuntu (install.sh) y catalog.json
 └── tests/                  # Pruebas unitarias e integración (unittest)
 ```
@@ -44,10 +44,10 @@ curl -fsSL https://tsureapps.github.io/AgyPluginAutoentry/install.sh | bash -s -
 
 - **Monitor de cuota en vivo con avisos con holgura:** consulta `agy usage --json` en segundo plano sin añadir latencia al agente, muestra porcentaje consumido y restante (ventanas de 5 horas y semanal) con barras de progreso y hora local de reinicio, y envía alertas escalonadas antes de agotar el límite (**70%**, **85%** y **92%** por defecto, configurables).
 - **Auto-Accept configurable (`none`, `always`, `10 min`, `30 min`, `1 hora`):** mediante el hook `PreToolUse` (`decision: "auto_approve"`), aprueba automáticamente comandos, ediciones y herramientas respetando tus reglas explícitas de `Deny` y enviando alertas livianas en Ubuntu (`notify-send`) sin interrumpir el trabajo ni robar foco.
-- **Modo `always` seguro por sesión:** queda vinculado al PID + tiempo de arranque del proceso `agy` (`/proc/<pid>/stat`) y al `conversationId`. Si cierras la terminal o sales del agente y vuelves a abrir (incluso con `agy --continue`), vuelve automáticamente a `none`.
-- **Reemplazo propio de `ask_question` (`autoentry_ask`):** evita bugs del TUI en terminal redirigiendo las preguntas del agente a un diálogo nativo de Ubuntu (`zenity` con selección única, multi-selección, texto libre y *"Otra respuesta"*), con fallback automático a opciones numeradas en texto plano (`chat_text`) en entornos sin interfaz gráfica.
+- **Modo `always` persistente y desactivable:** se mantiene activo en futuras sesiones y nuevas terminales hasta que decidas desactivarlo cambiando a `none` (`/autoentry none`, `agy-autoentry set none` o desde el menú en consola). Los modos temporales (`10m`, `30m`, `1h`) siguen volviendo automáticamente a `none` al expirar.
+- **Selecciones y preguntas integradas en la misma consola (sin ventanas emergentes):** evita bugs del widget nativo `ask_question` y no abre ventanas popup del sistema operativo (`zenity`). Dentro de `agy`, las preguntas y el menú `/autoentry` se muestran directamente en el flujo de la consola como listas numeradas limpias; en el CLI `agy-autoentry`, incluye un selector interactivo nativo en terminal con flechas (`↑`/`↓`), `Espacio` y `Enter`.
 - **Detector de conflictos de hooks:** avisa automáticamente si otro `hooks.json` global (por ejemplo `orca-status`) fuerza `"decision": "ask"` en `PreToolUse`.
-- **Cero dependencias externas:** escrito en Python 3 estándar (`stdlib`) más utilidades nativas de Ubuntu (`notify-send`, `zenity`).
+- **Cero dependencias externas:** escrito en Python 3 estándar (`stdlib`) más `notify-send` opcional para avisos discretos de Ubuntu.
 
 ## Uso y controles
 
@@ -55,22 +55,23 @@ curl -fsSL https://tsureapps.github.io/AgyPluginAutoentry/install.sh | bash -s -
 
 | Comando / Acción | Descripción |
 | :--- | :--- |
-| `/agy-autoentry:autoentry` | Abre el menú interactivo de Auto-Accept (`none`, `always`, `10m`, `30m`, `1h`) y muestra la cuota actual |
-| `/agy-autoentry:autoentry 30m` | Activa Auto-Accept por 30 minutos (también acepta `10m`, `1h`, `always`, `none`, `gui`, `quota`) |
+| `/agy-autoentry:autoentry` | Muestra el menú en consola de Auto-Accept (`none`, `always`, `10m`, `30m`, `1h`) y la cuota actual |
+| `/agy-autoentry:autoentry always` | Activa Auto-Accept persistente en esta y futuras sesiones |
+| `/agy-autoentry:autoentry none` | Desactiva Auto-Accept y vuelve a confirmaciones normales |
+| `/agy-autoentry:autoentry 30m` | Activa Auto-Accept por 30 minutos (también acepta `10m`, `1h`, `quota`) |
 | `/agy-autoentry:autoentry-quota` | Consulta `agy usage --json` en vivo y muestra el detalle de consumo, barras y reinicio |
 
 ### Desde cualquier terminal de Ubuntu (`agy-autoentry`)
 
 | Comando | Descripción |
 | :--- | :--- |
-| `agy-autoentry` | Abre el menú interactivo en terminal |
-| `agy-autoentry gui` | Abre el menú gráfico nativo de Ubuntu (`zenity`) |
+| `agy-autoentry` | Abre el selector interactivo integrado en la misma terminal (flechas `↑`/`↓` + `Enter`) |
 | `agy-autoentry set <modo>` | Cambia el modo (`none`, `always`, `10m`, `30m`, `1h`) |
 | `agy-autoentry quota` | Muestra el consumo detallado de cuota en vivo |
 | `agy-autoentry status` | Muestra el modo activo, conflictos, estadísticas y última cuota |
 | `agy-autoentry config --warning 65 --high 80 --critical 90` | Personaliza umbrales de alerta de cuota |
-| `agy-autoentry config --replace-ask on --ask-ui zenity` | Configura el reemplazo de `ask_question` (`zenity` o `chat_text`) |
-| `agy-autoentry test-ask` | Prueba el diálogo nativo `autoentry_ask` en Ubuntu |
+| `agy-autoentry config --desktop-notifications off` | Activa o desactiva notificaciones discretas de escritorio (`notify-send`) |
+| `agy-autoentry test-ask` | Prueba el selector interactivo de opciones integrado en la terminal |
 
 ## Desarrollo y pruebas locales
 

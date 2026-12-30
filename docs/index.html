@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AgyPluginAutoentry — Cuota, Auto-Accept y Ask nativo para agy</title>
-  <meta name="description" content="Plugin nativo para Antigravity CLI (agy) en Ubuntu: monitor de cuota con avisos tempranos, Auto-Accept configurable por tiempo o sesión, alertas notify-send y reemplazo zenity para ask_question." />
+  <title>AgyPluginAutoentry — Cuota, Auto-Accept persistente y selección en consola para agy</title>
+  <meta name="description" content="Plugin nativo para Antigravity CLI (agy) en Ubuntu: monitor de cuota con avisos tempranos, Auto-Accept persistente o por tiempo, alertas notify-send y selecciones integradas en la misma terminal." />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <script>
     (function () {
@@ -81,11 +81,11 @@
       <div class="container hero--split">
         <div>
           <p class="hero__eyebrow">TsureAPPS · Plugin para Antigravity CLI (agy)</p>
-          <h1 class="hero__title">Control de cuota, Auto-Accept por tiempo y Ask nativo en Ubuntu.</h1>
+          <h1 class="hero__title">Control de cuota, Auto-Accept persistente y selección en consola.</h1>
           <p class="hero__subtitle">
             Visualiza cuánto llevas consumido de tu límite con avisos tempranos con holgura,
-            auto-aprueba comandos sin interrumpir tu flujo y reemplaza <code>ask_question</code>
-            por un diálogo nativo de Ubuntu con <code>zenity</code>.
+            auto-aprueba comandos con persistencia o temporizador sin interrumpir tu flujo y
+            resuelve preguntas y menús directamente en la misma terminal sin ventanas emergentes.
           </p>
           <div class="hero__cta">
             <a href="#instalacion" class="btn btn--primary btn--lg">Instalar plugin</a>
@@ -144,7 +144,7 @@
           <div class="tab-panel active" data-panel="linux" role="tabpanel">
             <div class="install-step">
               <div class="step-label">
-                <span>Instala el plugin en <code>agy</code> + el comando <code>agy-autoentry</code> (terminal y GUI)</span>
+                <span>Instala el plugin en <code>agy</code> + el comando interactivo en terminal <code>agy-autoentry</code></span>
               </div>
               <div class="code-box">
                 <pre><code id="cmd-linux">curl -fsSL https://tsureapps.github.io/AgyPluginAutoentry/install.sh | bash</code></pre>
@@ -213,15 +213,15 @@
             <h3>Modos none, always, 10m, 30m y 1h</h3>
             <p>
               Auto-aprueba comandos y herramientas vía <code>PreToolUse</code> enviando alertas
-              no intrusivas de Ubuntu (<code>notify-send</code>). En <code>always</code>, al cerrar la terminal vuelve a <code>none</code>.
+              no intrusivas de Ubuntu (<code>notify-send</code>). En <code>always</code>, persiste en futuras sesiones hasta desactivarlo con <code>none</code>.
             </p>
           </article>
           <article class="mode-card">
-            <span class="badge badge--warn">Ubuntu nativo</span>
-            <h3>Reemplazo <code>autoentry_ask</code></h3>
+            <span class="badge badge--warn">En consola</span>
+            <h3>Selecciones integradas en terminal</h3>
             <p>
-              Sustituye el widget <code>ask_question</code> en terminal por un diálogo limpio de
-              <code>zenity</code> (selección única, múltiple, texto libre y «Otra respuesta»), con fallback a texto plano.
+              Sin ventanas emergentes del sistema operativo: dentro de <code>agy</code> las opciones
+              aparecen numeradas en el chat de consola y en <code>agy-autoentry</code> cuentas con selector interactivo con flechas <code>↑/↓</code>.
             </p>
           </article>
         </div>
@@ -237,18 +237,19 @@
           <details class="doc-card" open>
             <summary class="doc-summary">
               <div class="doc-summary__main">
-                <span class="doc-cmd">always (solo sesión)</span>
-                <h4>Vínculo seguro al proceso de terminal y conversación</h4>
-                <p>No deja Auto-Accept encendido entre reinicios ni entre terminales nuevas.</p>
+                <span class="doc-cmd">always (persistente)</span>
+                <h4>Persistencia en futuras sesiones con desactivación inmediata</h4>
+                <p>Mantiene Auto-Accept activo entre reinicios y terminales hasta que vuelvas a <code>none</code>.</p>
               </div>
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
               <p>
-                Al activar <code>always</code>, el plugin guarda el PID + tiempo de arranque del proceso
-                <code>agy</code> desde <code>/proc/&lt;pid&gt;/stat</code> junto al <code>conversationId</code>.
-                Si cierras la terminal o sales del agente y vuelves a abrir (incluso con <code>agy --continue</code>),
-                el estado se restablece automáticamente a <code>none</code>.
+                Al activar <code>always</code>, el estado se guarda de forma persistente y permanece activo
+                en futuras sesiones y conversaciones de <code>agy</code>. En cualquier momento puedes
+                desactivarlo con <code>/agy-autoentry:autoentry none</code>, <code>agy-autoentry set none</code>
+                o desde el menú interactivo en terminal. Los modos temporales (<code>10m</code>, <code>30m</code>,
+                <code>1h</code>) siguen expirando automáticamente a <code>none</code>.
               </p>
             </div>
           </details>
@@ -276,18 +277,18 @@
           <details class="doc-card">
             <summary class="doc-summary">
               <div class="doc-summary__main">
-                <span class="doc-cmd">autoentry_ask</span>
-                <h4>Preguntas del agente sin bugs en terminal</h4>
-                <p>Combina regla activa en <code>rules/AGENTS.md</code> y bloqueo preventivo en <code>PreToolUse</code>.</p>
+                <span class="doc-cmd">Consola integrada</span>
+                <h4>Preguntas y menús sin ventanas emergentes ni bugs en terminal</h4>
+                <p>Combina regla activa en <code>rules/AGENTS.md</code>, bloqueo preventivo en <code>PreToolUse</code> y selector interactivo en terminal.</p>
               </div>
               <span class="doc-chevron" aria-hidden="true"></span>
             </summary>
             <div class="doc-body">
               <p>
-                La herramienta MCP <code>autoentry_ask</code> abre ventanas nativas de <code>zenity</code>
-                (<code>--radiolist</code>, <code>--checklist</code> y <code>--entry</code>) y está auto-aprobada
-                incluso en modo <code>none</code>. Si estás por SSH o prefieres chat puro, cambia a
-                <code>agy-autoentry config --ask-ui chat_text</code>.
+                Todas las preguntas y selecciones de modo se muestran directamente en la misma consola
+                (opciones numeradas dentro del chat de <code>agy</code> y selector con flechas <code>↑/↓</code>
+                + <code>Enter</code> en <code>agy-autoentry</code>), eliminando las ventanas emergentes del
+                sistema operativo.
               </p>
             </div>
           </details>
@@ -324,23 +325,19 @@
                 <td><code>/agy-autoentry:autoentry-quota</code></td>
               </tr>
               <tr>
-                <td>Menú interactivo en terminal externa</td>
+                <td>Menú interactivo integrado en terminal (flechas <code>↑/↓</code>)</td>
                 <td><code>agy-autoentry</code></td>
               </tr>
               <tr>
-                <td>Menú gráfico nativo de Ubuntu (<code>zenity</code>)</td>
-                <td><code>agy-autoentry gui</code></td>
+                <td>Activar modo persistente o desactivarlo desde terminal</td>
+                <td><code>agy-autoentry set always</code> / <code>agy-autoentry set none</code></td>
               </tr>
               <tr>
                 <td>Ajustar umbrales de aviso con holgura (%)</td>
                 <td><code>agy-autoentry config --warning 65 --high 80 --critical 90</code></td>
               </tr>
               <tr>
-                <td>Cambiar interfaz de <code>autoentry_ask</code></td>
-                <td><code>agy-autoentry config --ask-ui zenity</code> / <code>chat_text</code></td>
-              </tr>
-              <tr>
-                <td>Probar diálogo nativo <code>autoentry_ask</code></td>
+                <td>Probar selector interactivo integrado en terminal</td>
                 <td><code>agy-autoentry test-ask</code></td>
               </tr>
             </tbody>

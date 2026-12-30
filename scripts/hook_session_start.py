@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SessionStart hook: reset stale `always` sessions, warm quota cache, show compact status."""
+"""SessionStart hook: preserve persistent `always` mode, warm quota cache, show compact status."""
 
 from __future__ import annotations
 
@@ -21,11 +21,11 @@ def main() -> int:
     conv_id = payload.get("rootConversationId") or payload.get("conversationId") or ""
     model_name = payload.get("modelName") or ""
 
-    # On any new session, if stored mode is `always` from a previous session/conversation, reset to `none`.
+    # Evaluate current state: timed modes expire automatically; `always` persists across sessions.
     status = core.evaluate_and_update_state(
         conversation_id=conv_id,
         bind_if_pending=False,
-        reset_on_new_conversation=True,
+        reset_on_new_conversation=False,
     )
     cfg = status["config"]
 
@@ -41,9 +41,10 @@ def main() -> int:
     if status["active"] and status.get("remaining_human"):
         mode_text = f"{status['effective_mode']} (restan {status['remaining_human']})"
 
+    disable_hint = " · `/autoentry none` para desactivar" if status["effective_mode"] == "always" else ""
     banner = (
         f"> **Agy Autoentry** · Auto-Accept: `{mode_text}` · {quota_summary}  \n"
-        f"> Usa `/autoentry` para configurar Auto-Accept o `/autoentry-quota` para detalle de cuota."
+        f"> Usa `/autoentry` para configurar Auto-Accept{disable_hint} o `/autoentry-quota` para detalle de cuota."
     )
 
     out = {

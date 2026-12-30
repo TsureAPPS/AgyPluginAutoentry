@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -14,14 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autoentry_core as core
 
 SERVER_NAME = "agy-autoentry"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.1.0"
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "autoentry_get_status",
         "description": (
-            "Get current Auto-Accept mode (none, always, 10m, 30m, 1h), remaining timer, "
+            "Get current Auto-Accept mode (none, always [persistent], 10m, 30m, 1h), remaining timer, "
             "alert configuration, and latest Antigravity quota consumption."
         ),
         "inputSchema": {
@@ -39,8 +37,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "autoentry_set_mode",
         "description": (
-            "Configure Auto-Accept mode. Options: 'none' (off), 'always' (current session only; "
-            "resets to none when terminal/agent closes), '10m' (10 min), '30m' (30 min), '1h' (1 hour)."
+            "Configure Auto-Accept mode. Options: 'none' (off/disabled), 'always' (persistent across "
+            "future sessions until disabled with 'none'), '10m' (10 min), '30m' (30 min), '1h' (1 hour)."
         ),
         "inputSchema": {
             "type": "object",
@@ -52,7 +50,7 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "conversation_id": {
                     "type": "string",
-                    "description": "Optional active conversation ID to bind session-scoped 'always' mode.",
+                    "description": "Optional active conversation ID (retained for compatibility).",
                 },
             },
             "required": ["mode"],
@@ -81,7 +79,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "autoentry_configure",
         "description": (
             "Configure quota headroom alert thresholds (warning_pct < high_pct < critical_pct), "
-            "polling interval, and Ubuntu desktop notification settings."
+            "polling interval, Ubuntu desktop notifications, and console-integrated ask settings."
         ),
         "inputSchema": {
             "type": "object",
@@ -121,12 +119,12 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "replace_ask_question": {
                     "type": "boolean",
-                    "description": "Intercept built-in `ask_question` and redirect to `autoentry_ask` (default true).",
+                    "description": "Intercept built-in `ask_question` and present numbered options directly in the console (default true).",
                 },
                 "ask_ui": {
                     "type": "string",
-                    "enum": ["zenity", "chat_text"],
-                    "description": "UI backend for `autoentry_ask`: 'zenity' (Ubuntu native dialog) or 'chat_text' (numbered options in chat).",
+                    "enum": ["chat_text"],
+                    "description": "UI backend for `autoentry_ask`: 'chat_text' (numbered options integrated in the same console, no OS popup windows).",
                 },
             },
             "additionalProperties": False,
@@ -135,17 +133,16 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "autoentry_ask",
         "description": (
-            "Drop-in replacement for built-in `ask_question` on Ubuntu. Prompts the user via a clean "
-            "native Ubuntu zenity dialog (single choice, multi-select, custom 'Other' text, or free text) "
-            "without breaking the terminal TUI. Automatically falls back to plain-text chat instructions "
-            "when running headless or in 'chat_text' mode."
+            "Console-integrated replacement for built-in `ask_question`. Formats structured questions "
+            "(single choice, multi-select, custom 'Other', or free text) for display directly inside "
+            "the same terminal chat without opening OS popup windows or breaking the terminal TUI."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "title": {
                     "type": "string",
-                    "description": "Optional window title for the Ubuntu dialog.",
+                    "description": "Optional heading for the console prompt.",
                 },
                 "questions": {
                     "type": "array",
@@ -160,11 +157,11 @@ TOOLS: list[dict[str, Any]] = [
                             "options": {
                                 "type": "array",
                                 "items": {"type": "string"},
-                                "description": "Unnumbered answer options. Omit or pass [] for a free-text input box.",
+                                "description": "Unnumbered answer options. Omit or pass [] for a free-text prompt.",
                             },
                             "is_multi_select": {
                                 "type": "boolean",
-                                "description": "Whether the user can pick multiple options (checkboxes).",
+                                "description": "Whether the user can pick multiple options.",
                                 "default": False,
                             },
                             "allow_other": {
@@ -184,7 +181,10 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "autoentry_open_gui",
-        "description": "Launch the non-blocking Ubuntu desktop (zenity) Auto-Accept & Quota menu.",
+        "description": (
+            "Return the current Auto-Accept status and console menu options so the user can choose "
+            "directly inside the same terminal (does not open OS popup windows)."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {},
@@ -192,6 +192,49 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
 ]
+
+
+def _build_console_menu_payload(status: dict[str, Any], quota: dict[str, Any] | None) -> dict[str, Any]:
+    cfg = status["config"]
+    cur = status["effective_mode"]
+    cur_label = status["label"]
+    if status["active"] and status.get("remaining_human"):
+        cur_label = f"{cur_label} (restan {status['remaining_human']})"
+
+    menu_questions = [
+        {
+            "question": f"Agy Autoentry (actual: {cur_label}) — Elige un modo o acción:",
+            "options": [
+                "none — Desactivar Auto-Accept (confirmación normal)",
+                "always — Persistente (se mantiene en futuras sesiones hasta desactivar)",
+                "10 min — Auto-aceptar durante 10 minutos",
+                "30 min — Auto-aceptar durante 30 minutos",
+                "1 hora — Auto-aceptar durante 1 hora",
+                "Configurar umbrales de cuota y notificaciones",
+            ],
+            "is_multi_select": False,
+            "allow_other": False,
+        }
+    ]
+    formatted = core.run_console_ask_dialog(
+        menu_questions,
+        title="Agy Autoentry — Menú en consola",
+        config=cfg,
+        interactive_tty=False,
+    )
+    return {
+        "ok": True,
+        "status": "console_menu",
+        "mode": cur,
+        "label": cur_label,
+        "quota_compact": core.format_quota_compact(quota, cfg),
+        "formatted_prompt": formatted["formatted_prompt"],
+        "instructions": (
+            "No abras ventanas emergentes del sistema operativo. Muestra el estado actual y las opciones "
+            "numeradas de `formatted_prompt` directamente en la consola y aplica la elección con `autoentry_set_mode` "
+            "o `autoentry_configure`."
+        ),
+    }
 
 
 def _handle_tool_call(name: str, args: dict[str, Any]) -> tuple[str, bool]:
@@ -219,10 +262,9 @@ def _handle_tool_call(name: str, args: dict[str, Any]) -> tuple[str, bool]:
                     "active": status["active"],
                     "mode": status["effective_mode"],
                     "label": status["label"],
+                    "persistent": status["effective_mode"] == "always",
                     "remaining_seconds": status["remaining_seconds"],
                     "remaining_human": status["remaining_human"],
-                    "bound_pid": status["bound_pid"],
-                    "bound_conversation_id": status["bound_conversation_id"],
                 },
                 "config": cfg,
                 "stats": status["stats"],
@@ -237,17 +279,22 @@ def _handle_tool_call(name: str, args: dict[str, Any]) -> tuple[str, bool]:
             mode = str(args.get("mode") or "")
             conv_id = args.get("conversation_id")
             res = core.set_mode(mode, conversation_id=conv_id, notify=True)
+            note = ""
+            if res["effective_mode"] == "always":
+                note = (
+                    "Modo always persistente activado: se mantendrá en futuras sesiones hasta que lo "
+                    "desactives con `none` (`/autoentry none` o `agy-autoentry set none`)."
+                )
+            elif res["effective_mode"] == "none":
+                note = "Auto-Accept desactivado. Se volverán a pedir confirmaciones normales."
             out = {
                 "ok": True,
                 "active": res["active"],
                 "mode": res["effective_mode"],
                 "label": res["label"],
+                "persistent": res["effective_mode"] == "always",
                 "remaining_human": res["remaining_human"],
-                "note": (
-                    "Modo always vinculado solo a esta sesión; al cerrar la terminal o el agente volverá a none."
-                    if res["effective_mode"] == "always"
-                    else ""
-                ),
+                "note": note,
             }
             return json.dumps(out, indent=2, ensure_ascii=False), False
 
@@ -290,22 +337,14 @@ def _handle_tool_call(name: str, args: dict[str, Any]) -> tuple[str, bool]:
         if name == "autoentry_ask":
             questions = args.get("questions") or []
             title = str(args.get("title") or "Agy Autoentry — Pregunta del agente")
-            result = core.run_ubuntu_ask_dialog(questions, title=title)
+            result = core.run_console_ask_dialog(questions, title=title, interactive_tty=False)
             return json.dumps(result, indent=2, ensure_ascii=False), False
 
         if name == "autoentry_open_gui":
-            if not shutil.which("zenity"):
-                return "zenity no está instalado en este sistema Ubuntu.", True
-            ctl = Path(__file__).resolve().parent / "autoentry_ctl.py"
-            subprocess.Popen(
-                [sys.executable, str(ctl), "gui"],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-                close_fds=True,
-            )
-            return json.dumps({"ok": True, "message": "Menú GUI de Ubuntu lanzado en segundo plano."}), False
+            status = core.evaluate_and_update_state()
+            quota = core.load_quota_cache()
+            payload = _build_console_menu_payload(status, quota)
+            return json.dumps(payload, indent=2, ensure_ascii=False), False
 
         return f"Herramienta desconocida: {name}", True
     except Exception as exc:

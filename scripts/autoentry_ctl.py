@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Standalone CLI, interactive terminal menu, and Ubuntu zenity GUI for Agy Autoentry."""
+"""Standalone CLI and integrated interactive terminal menu for Agy Autoentry."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autoentry_core as core
+import terminal_ui
 
 
 def _print_status(*, refresh_quota: bool = False, as_json: bool = False) -> int:
@@ -40,7 +39,6 @@ def _print_status(*, refresh_quota: bool = False, as_json: bool = False) -> int:
                     "label": status["label"],
                     "remaining_seconds": status["remaining_seconds"],
                     "remaining_human": status["remaining_human"],
-                    "bound_pid": status["bound_pid"],
                     "config": cfg,
                     "stats": status["stats"],
                     "quota": quota,
@@ -64,7 +62,7 @@ def _print_status(*, refresh_quota: bool = False, as_json: bool = False) -> int:
     )
     print(
         f"Ask propio  : {'ACTIVO' if cfg.get('replace_ask_question', True) else 'INACTIVO'} "
-        f"(interfaz: {cfg.get('ask_ui', 'zenity')})"
+        f"(interfaz: consola integrada / {cfg.get('ask_ui', 'chat_text')})"
     )
     print(f"Auto-acept. : {status['stats'].get('auto_accepted_count', 0)} acciones registradas")
     conflicts = core.detect_hook_conflicts()
@@ -87,52 +85,94 @@ def _print_status(*, refresh_quota: bool = False, as_json: bool = False) -> int:
     elif quota_err:
         print(f"\nCuota       : error ({quota_err})")
     else:
-        print("\nCuota       : sin caché aún (ejecuta `quota` para consultar `agy usage`)")
+        print("\nCuota       : sin caché aún (elige actualizar cuota o ejecuta `agy-autoentry quota`)")
     print()
     return 0
 
 
 def _interactive_terminal_menu() -> int:
     while True:
+        status = core.evaluate_and_update_state()
+        cur = status["effective_mode"]
         _print_status(refresh_quota=False)
-        print("Configurar Auto-Accept:")
-        print("  1) none    — Desactivado (confirmación normal)")
-        print("  2) always  — Solo esta sesión (vuelve a none al cerrar terminal/agente)")
-        print("  3) 10 min  — Auto-aceptar durante 10 minutos")
-        print("  4) 30 min  — Auto-aceptar durante 30 minutos")
-        print("  5) 1 hora  — Auto-aceptar durante 1 hora")
-        print("")
-        print("Cuota y opciones:")
-        print("  6) Actualizar cuota ahora (`agy usage`)")
-        print("  7) Configurar umbrales de cuota y reemplazo `autoentry_ask`")
-        print("  8) Probar notificación de Ubuntu (`notify-send`)")
-        print("  9) Probar diálogo `autoentry_ask` (`zenity`)")
-        print("  0) Salir")
 
-        try:
-            choice = input("\nElige una opción [0-9]: ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print()
+        options = [
+            {
+                "value": "none",
+                "label": "none",
+                "description": "Desactivar Auto-Accept (confirmación normal)",
+                "badge": "ACTIVO" if cur == "none" else "",
+            },
+            {
+                "value": "always",
+                "label": "always",
+                "description": "Persistente en futuras sesiones (desactivable con none)",
+                "badge": "ACTIVO" if cur == "always" else "",
+            },
+            {
+                "value": "10m",
+                "label": "10 min",
+                "description": "Auto-aceptar durante 10 minutos",
+                "badge": "ACTIVO" if cur == "10m" else "",
+            },
+            {
+                "value": "30m",
+                "label": "30 min",
+                "description": "Auto-aceptar durante 30 minutos",
+                "badge": "ACTIVO" if cur == "30m" else "",
+            },
+            {
+                "value": "1h",
+                "label": "1 hora",
+                "description": "Auto-aceptar durante 1 hora",
+                "badge": "ACTIVO" if cur == "1h" else "",
+            },
+            {
+                "value": "refresh_quota",
+                "label": "Actualizar cuota",
+                "description": "Consultar `agy usage` en vivo",
+            },
+            {
+                "value": "config",
+                "label": "Configurar opciones",
+                "description": "Umbrales de cuota, notificaciones y ask en consola",
+            },
+            {
+                "value": "test_notify",
+                "label": "Probar notificación",
+                "description": "Enviar aviso discreto de Ubuntu (`notify-send`)",
+            },
+            {
+                "value": "test_ask",
+                "label": "Probar selector",
+                "description": "Probar selección interactiva integrada en terminal",
+            },
+            {
+                "value": "exit",
+                "label": "Salir",
+                "description": "Cerrar el menú",
+            },
+        ]
+
+        default_idx = next((i for i, o in enumerate(options) if o["value"] == cur), 0)
+        picked = terminal_ui.select_single(
+            "Selecciona modo de Auto-Accept o acción:",
+            options,
+            default_index=default_idx,
+        )
+        if picked is None or picked["value"] == "exit":
             return 0
 
-        if choice == "0" or choice.lower() == "q":
-            return 0
-        if choice == "1":
-            core.set_mode("none", notify=True)
-        elif choice == "2":
-            core.set_mode("always", notify=True)
-        elif choice == "3":
-            core.set_mode("10m", notify=True)
-        elif choice == "4":
-            core.set_mode("30m", notify=True)
-        elif choice == "5":
-            core.set_mode("1h", notify=True)
-        elif choice == "6":
-            print("Consultando cuota con `agy usage --json`...")
+        action = picked["value"]
+        if action in core.VALID_MODES:
+            res = core.set_mode(action, notify=True)
+            print(f"\n✔ Auto-Accept actualizado a: {res['label']}")
+        elif action == "refresh_quota":
+            print("\nConsultando cuota con `agy usage --json`...")
             _print_status(refresh_quota=True)
-        elif choice == "7":
+        elif action == "config":
             _configure_thresholds_interactive()
-        elif choice == "8":
+        elif action == "test_notify":
             ok = core.notify_ubuntu(
                 "Agy Autoentry — Prueba Ubuntu",
                 "Las notificaciones sin interrupciones están funcionando correctamente.",
@@ -140,20 +180,19 @@ def _interactive_terminal_menu() -> int:
                 timeout_ms=4000,
                 sync_tag="agy-autoentry-test",
             )
-            print("Notificación enviada." if ok else "No se pudo enviar notificación (verifica DISPLAY/notify-send).")
-        elif choice == "9":
-            ans = core.run_ubuntu_ask_dialog(
+            print("\nNotificación enviada." if ok else "\nNo se pudo enviar notificación (verifica DISPLAY/notify-send).")
+        elif action == "test_ask":
+            ans = core.run_console_ask_dialog(
                 [
                     {
-                        "question": "Prueba de autoentry_ask: ¿Qué opción prefieres?",
+                        "question": "Prueba de selección en terminal: ¿Qué opción prefieres?",
                         "options": ["Opción A (Recomendada)", "Opción B", "Opción C"],
                         "is_multi_select": False,
                     }
-                ]
+                ],
+                interactive_tty=True,
             )
             print(json.dumps(ans, indent=2, ensure_ascii=False))
-        else:
-            print("Opción no reconocida.")
 
 
 def _configure_thresholds_interactive() -> None:
@@ -168,9 +207,10 @@ def _configure_thresholds_interactive() -> None:
         h = input(f"Aviso alto [{cfg['high_pct']}]: ").strip()
         c = input(f"Aviso crítico [{cfg['critical_pct']}]: ").strip()
         scope = input(f"Notificar en auto-accept (actions/all/none) [{cfg['notify_scope']}]: ").strip()
+        desk_default = "on" if cfg.get("desktop_notifications", True) else "off"
+        desk = input(f"Notificaciones discretas Ubuntu notify-send (on/off) [{desk_default}]: ").strip().lower()
         rep_default = "on" if cfg.get("replace_ask_question", True) else "off"
-        rep = input(f"Reemplazar ask_question nativo (on/off) [{rep_default}]: ").strip().lower()
-        ui = input(f"Interfaz de autoentry_ask (zenity/chat_text) [{cfg.get('ask_ui', 'zenity')}]: ").strip().lower()
+        rep = input(f"Reemplazar ask_question nativo con opciones en consola (on/off) [{rep_default}]: ").strip().lower()
         updates = {}
         if w:
             updates["warning_pct"] = int(w)
@@ -180,90 +220,15 @@ def _configure_thresholds_interactive() -> None:
             updates["critical_pct"] = int(c)
         if scope:
             updates["notify_scope"] = scope
+        if desk in {"on", "off"}:
+            updates["desktop_notifications"] = desk == "on"
         if rep in {"on", "off"}:
             updates["replace_ask_question"] = rep == "on"
-        if ui:
-            updates["ask_ui"] = ui
         if updates:
             new_cfg = core.update_config(updates)
             print(f"Configuración guardada: {new_cfg}")
     except Exception as exc:
         print(f"Error guardando configuración: {exc}")
-
-
-def _ubuntu_zenity_gui() -> int:
-    zenity = shutil.which("zenity")
-    if not zenity:
-        print("zenity no está instalado. Instálalo con: sudo apt install zenity", file=sys.stderr)
-        return 1
-
-    status = core.evaluate_and_update_state()
-    cfg = status["config"]
-    quota = core.load_quota_cache()
-    if core.is_quota_cache_stale(quota, int(cfg.get("poll_interval_seconds", 180))):
-        core.spawn_quota_refresh()
-
-    quota_line = core.format_quota_compact(quota, cfg).replace("**", "")
-    cur = status["effective_mode"]
-    cur_label = status["label"]
-    if status["active"] and status.get("remaining_human"):
-        cur_label += f" (restan {status['remaining_human']})"
-
-    rows = [
-        ("TRUE" if cur == "none" else "FALSE", "none", "Desactivado (confirmación normal)"),
-        ("TRUE" if cur == "always" else "FALSE", "always", "Solo esta sesión (vuelve a none al cerrar)"),
-        ("TRUE" if cur == "10m" else "FALSE", "10m", "Auto-aceptar durante 10 minutos"),
-        ("TRUE" if cur == "30m" else "FALSE", "30m", "Auto-aceptar durante 30 minutos"),
-        ("TRUE" if cur == "1h" else "FALSE", "1h", "Auto-aceptar durante 1 hora"),
-        ("FALSE", "refresh_quota", "Actualizar cuota ahora (`agy usage`)"),
-    ]
-
-    cmd = [
-        zenity,
-        "--list",
-        "--radiolist",
-        "--title=Agy Autoentry — Auto-Accept & Cuota",
-        f"--text=Modo actual: {cur_label}\n{quota_line}\n\nSelecciona una opción:",
-        "--width=560",
-        "--height=360",
-        "--column=Sel",
-        "--column=Modo",
-        "--column=Descripción",
-        "--print-column=2",
-    ]
-    for r in rows:
-        cmd.extend(r)
-
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        return 0
-    selected = proc.stdout.strip()
-    if not selected:
-        return 0
-    if selected == "refresh_quota":
-        try:
-            q = core.fetch_quota_live()
-            core.evaluate_quota_alerts(q, notify=True)
-            core.notify_ubuntu(
-                "Agy Autoentry — Cuota actualizada",
-                core.format_quota_compact(q, cfg).replace("**", ""),
-                urgency="normal",
-                timeout_ms=6000,
-                sync_tag="agy-autoentry-quota-summary",
-                config=cfg,
-            )
-        except Exception as exc:
-            core.notify_ubuntu(
-                "Agy Autoentry — Error consultando cuota",
-                str(exc),
-                urgency="normal",
-                timeout_ms=5000,
-                config=cfg,
-            )
-        return 0
-
-    core.set_mode(selected, notify=True)
-    return 0
 
 
 def _install_cli_shortcut() -> int:
@@ -276,19 +241,19 @@ def _install_cli_shortcut() -> int:
     link_path.symlink_to(target)
     os.chmod(target, 0o755)
     print(f"Acceso directo instalado en: {link_path} -> {target}")
-    print("Ahora puedes ejecutar `agy-autoentry` (menú terminal) o `agy-autoentry gui` (menú Ubuntu).")
+    print("Ahora puedes ejecutar `agy-autoentry` para abrir el menú interactivo integrado en terminal.")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="agy-autoentry",
-        description="Control de cuota y Auto-Accept (none, always, 10m, 30m, 1h) para Antigravity CLI en Ubuntu.",
+        description="Control de cuota y Auto-Accept (none, always persistente, 10m, 30m, 1h) integrado en terminal para Antigravity CLI.",
     )
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("menu", help="Abrir menú interactivo en terminal")
-    sub.add_parser("gui", help="Abrir menú gráfico en Ubuntu (zenity)")
+    sub.add_parser("menu", help="Abrir menú interactivo integrado en terminal")
+    sub.add_parser("gui", help="Alias de `menu` (abre el selector interactivo integrado en la misma terminal)")
 
     p_status = sub.add_parser("status", help="Ver estado de Auto-Accept y cuota")
     p_status.add_argument("--refresh", action="store_true", help="Refrescar cuota en vivo")
@@ -310,18 +275,16 @@ def main(argv: list[str] | None = None) -> int:
     p_cfg.add_argument("--notify-scope", choices=["actions", "all", "none"])
     p_cfg.add_argument("--desktop-notifications", choices=["on", "off"])
     p_cfg.add_argument("--replace-ask", choices=["on", "off"])
-    p_cfg.add_argument("--ask-ui", choices=["zenity", "chat_text"])
+    p_cfg.add_argument("--ask-ui", choices=["chat_text", "terminal", "console"])
 
-    sub.add_parser("test-ask", help="Probar diálogo interactivo autoentry_ask (zenity)")
+    sub.add_parser("test-ask", help="Probar selector interactivo integrado en terminal")
     sub.add_parser("install-cli", help="Crear comando global ~/.local/bin/agy-autoentry")
 
     args = parser.parse_args(argv)
     cmd = args.command or "menu"
 
-    if cmd == "menu":
+    if cmd in {"menu", "gui"}:
         return _interactive_terminal_menu()
-    if cmd == "gui":
-        return _ubuntu_zenity_gui()
     if cmd == "status":
         return _print_status(refresh_quota=args.refresh, as_json=args.json)
     if cmd == "quota":
@@ -351,14 +314,15 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(new_cfg, indent=2, ensure_ascii=False))
         return 0
     if cmd == "test-ask":
-        ans = core.run_ubuntu_ask_dialog(
+        ans = core.run_console_ask_dialog(
             [
                 {
-                    "question": "Prueba de autoentry_ask: ¿Qué opción prefieres?",
+                    "question": "Prueba de selección en terminal: ¿Qué opción prefieres?",
                     "options": ["Opción A (Recomendada)", "Opción B", "Opción C"],
                     "is_multi_select": False,
                 }
-            ]
+            ],
+            interactive_tty=True,
         )
         print(json.dumps(ans, indent=2, ensure_ascii=False))
         return 0

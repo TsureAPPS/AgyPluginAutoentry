@@ -84,4 +84,4 @@ fi
 echo ""
 echo "✔ AgyPluginAutoentry instalado correctamente."
 echo "  • Abre una nueva sesión de 'agy' y usa /agy-autoentry:autoentry o /agy-autoentry:autoentry-quota"
-echo "  • Desde terminal Ubuntu: agy-autoentry | agy-autoentry gui | agy-autoentry quota"
+echo "  • Desde terminal Ubuntu: agy-autoentry | agy-autoentry set always | agy-autoentry set none | agy-autoentry quota"
